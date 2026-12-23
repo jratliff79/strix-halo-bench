@@ -1,0 +1,54 @@
+# Strix Halo Bench
+
+Compare local LLM performance on AMD Ryzen AI Max+ 395 systems with Radeon 8060S graphics. Measure prompt processing and generation separately, then try three optional JavaScript repairs.
+
+[Download ZIP](https://github.com/jratliff79/strix-halo-bench/archive/refs/heads/main.zip) · [Results template](RESULTS.md)
+
+## 1. Measure inference
+
+Use a Vulkan build of llama.cpp with llama-bench on your PATH. Close other GPU workloads, plug in and record the power profile. Keep the GGUF outside the checkout. From the repository root on Linux, run the following with your model path.
+
+```sh
+llama-bench --list-devices
+./bench.sh "/path/to/model.gguf"
+```
+
+The wrapper runs five repetitions at each depth. It prints results locally and does not download weights.
+
+Our reference was ggml-org/Qwen3.8-27B-GGUF, revision 71bc7b627595dc8a91039addd9c791ae548d6747, main file SHA-256 c600de0300ae8a0eb3a6c0b8b5561b8b96f16bd2c863c2a66c42de29d391a747. Use any local GGUF for a first run, replacing the filename. Compare builds using identical weights. Leave speculative decoding off. To run manually, use the following command from the model directory.
+
+```sh
+llama-bench --list-devices
+llama-bench -m Qwen3.8-27B-Q4_K_M.gguf -ngl 99 -b 2048 -ub 2048 -p 2048 -n 128 -d 0,8192 -r 5 -o md
+```
+
+In PowerShell, use `.\llama-bench.exe` if running from its folder and quote "0,8192". Check that the output shows Vulkan on the Radeon. If your build lacks -d, omit it and report only the empty-context run. See [llama-bench options](https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/README.md).
+
+Read pp as prompt processing and tg as generation, both in tokens per second. Depth 8192 starts with 8K tokens already cached. Save the full table including build and variation. For two builds run A, B, B, A to check for warm-up or thermal effects.
+
+### Historical reference · October 8, 2026 · tokens per second
+
+| Strix Vulkan build | Prompt, empty | Prompt, 8K | Plain generation |
+|---|---:|---:|---:|
+| v0.7.6.1 | 241.41 | 220.91 | ~11 |
+| v0.7.8 | 386.22 | 360.46 | ~11 |
+
+These measurements came from a Linux system with a Ryzen AI Max+ 395, Radeon 8060S and 128 GB RAM. The newer build processed prompts about 60% faster while generation stayed flat. The command above is a new comparison recipe. The original notes omit some flags, so treat the numbers as context only.
+
+## 2. Score three coding repairs
+
+Use Node.js 22 or newer. Keep an untouched copy. For each task start a fresh chat, paste only the named source file with the prompt below and ask for the complete replacement file only. Keep tests out of the chat. Time from submit to complete answer. Use the same settings for each model.
+
+1. **clamp-window/window.mjs** — Return the intersection of two closed intervals, or null when disjoint. Preserve touching endpoints and existing validation.
+2. **stable-dedupe/dedupe.mjs** — Trim and collapse all whitespace, skip blanks and deduplicate case-insensitively. Keep the first normalized display spelling and order. Preserve input and type checks.
+3. **retry-after/retry-after.mjs** — Return milliseconds for trimmed unsigned integer seconds or a future HTTP date relative to nowMs. Cap at one day. Return zero for invalid, fractional, negative, past or non-string input.
+
+Review the returned code before running it in a disposable environment. Replace only the named files. From the repository root run
+
+```sh
+node --test clamp-window/evaluator.test.mjs stable-dedupe/evaluator.test.mjs retry-after/public.test.mjs retry-after/evaluator.test.mjs
+```
+
+The starting files intentionally fail six of ten tests (0/3 tasks). Award one point per task when all its tests pass on the first answer. Count a timeout at 180 seconds as a miss. Report the score out of three and time for each task. This is a quick smoke test.
+
+Use the [results template](RESULTS.md) to compare runs without sharing raw logs.

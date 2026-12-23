@@ -1,0 +1,6 @@
+.DS_Store
+.env*
+*.gguf
+*.log
+results/
+node_modules/
