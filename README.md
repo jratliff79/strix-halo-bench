@@ -26,6 +26,22 @@ In PowerShell, use `.\llama-bench.exe` if running from its folder and quote "0,8
 
 Read pp as prompt processing and tg as generation, both in tokens per second. Depth 8192 starts with 8K tokens already cached. Save the full table including build and variation. For two builds run A, B, B, A to check for warm-up or thermal effects.
 
+### Measured baseline · December 23, 2026
+
+Use this run for comparisons with the default [bench.sh](bench.sh). Each cell shows tokens per second with the variation printed by llama-bench over five repetitions.
+
+| Test | Empty context | 8,192 tokens cached |
+|---|---:|---:|
+| Prompt processing (pp2048) | 397.18 ± 9.94 | 296.57 ± 0.34 |
+| Generation (tg128) | 10.92 ± 0.03 | 10.59 ± 0.00 |
+
+- **System** — Ryzen AI Max+ 395, Radeon 8060S, 128 GB RAM, balanced power profile, Linux 6.18.44+rex+5-amd64.
+- **Runtime** — Strix Vulkan v0.7.8, Mesa RADV 26.2.4, llama-bench build 10814 (`9e21f2e5`).
+- **Weights** — Qwen3.8-27B-Q4_K_M.gguf, 17.66 GiB. SHA-256 matched the reference above. The runtime labels the architecture `qwen35`.
+- **Method** — Unmodified script from [c65e413](https://github.com/jratliff79/strix-halo-bench/blob/c65e413b9129c5052ab88f0e90a1ae10dd3c34a5/bench.sh), no speculative decoding. The run took 3 min 44 s. An earlier run overlapped another inference workload and was excluded. The repeat started with an idle GPU and no competing inference activity was detected during sampling.
+
+At 8K depth, prompt throughput fell about 25% while generation fell about 3%. Compare each column separately. The displayed ± 0.00 reflects rounding.
+
 ### Historical reference · October 8, 2026 · tokens per second
 
 | Strix Vulkan build | Prompt, empty | Prompt, 8K | Plain generation |
