@@ -68,3 +68,21 @@ node --test clamp-window/evaluator.test.mjs stable-dedupe/evaluator.test.mjs ret
 The starting files intentionally fail six of ten tests (0/3 tasks). Award one point per task when all its tests pass on the first answer. Count a timeout at 180 seconds as a miss. Report the score out of three and time for each task. This is a quick smoke test.
 
 Use the [results template](RESULTS.md) to compare runs without sharing raw logs.
+
+### Coding baseline · December 23, 2026
+
+**2/3 repairs passed on the first answer (9/10 tests).** The untouched files passed 4/10 tests and scored 0/3.
+
+| Task | Time to complete answer | Output tokens | Tests passed | Result |
+|---|---:|---:|---:|---|
+| clamp-window | 12.11 s | 123 | 3/3 | Pass |
+| stable-dedupe | 14.36 s | 148 | 3/3 | Pass |
+| retry-after | 21.17 s | 222 | 3/4 | Fail |
+
+The retry parser tried JavaScript date parsing before checking for integer seconds. Node interpreted `"12"` as a date in 2001, so the answer returned 0 instead of 12,000 ms. All three evaluator tests passed, but the public test caught the regression.
+
+**Reproduce the run.** Use the same Ryzen AI Max+ 395, balanced profile, Qwen3.8-27B Q4_K_M weights and Strix Vulkan v0.7.8 build 10814 as the inference baseline. This run used a warmed llama-server with one slot, 8,192-token context, 99 GPU layers, batch and microbatch 2,048, Jinja enabled and reasoning off. No speculative decoding.
+
+For each [original exercise](https://github.com/jratliff79/strix-halo-bench/tree/6b8d154c79eab8fca3e6b00775d041bb48a8d313), send one user message with the task sentence above, a newline, `Return only the complete replacement file.`, a blank line and the unmodified source. Use a fresh chat without tests, tools or prior messages. Set temperature 0, seed 42, maximum output 1,536 tokens, prompt caching off and streaming off.
+
+Times cover the local chat request through the complete response, excluding model startup and testing. Only Markdown fences were stripped. Node.js 24.22.0 ran the unchanged tests. Each timing is a single observation.
