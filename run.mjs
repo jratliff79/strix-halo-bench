@@ -11,15 +11,20 @@ import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {checked, dockerArgs, grade, launch, locate, prepareDocker, readRepoFile, stopTree, tasks} from './grader.mjs';
 import {ensureModel, reference, sha256} from './model.mjs';
+import {checkBuild, cleanEnv, release, usePinned, withRuntime} from './runtime.mjs';
 
 export {dockerArgs, tasks};
 
-const usage = `Usage: node run.mjs [MODEL.gguf] [--bin-dir DIR]
+const usage = `Usage: node run.mjs [MODEL.gguf] [--system | --bin-dir DIR]
 
 Measures a GGUF with llama-bench, then scores three coding repairs.
 Without MODEL.gguf, uses the reference model, downloading it once
 (${(reference.size / 2 ** 30).toFixed(1)} GiB) to ~/.cache/strix-halo-bench.
-Needs Node.js 20+, Docker, and llama-bench and llama-server on PATH or in DIR.
+Needs Node.js 20+ and Docker. On Linux x64, llama.cpp is the pinned
+${release.label} build (${(release.size / 2 ** 20).toFixed(1)} MiB, downloaded once to the same folder).
+Other systems use llama-bench and llama-server from PATH.
+  --system       use llama-bench and llama-server from PATH
+  --bin-dir DIR  use llama-bench and llama-server from DIR
 The report goes to stdout as Markdown; progress goes to stderr.`;
 
 const benchFlags = ['-ngl', '99', '-b', '2048', '-ub', '2048', '-p', '2048', '-n', '128', '-d', '0,8192', '-r', '5', '-o', 'md'];
@@ -189,12 +194,13 @@ async function collectAnswers(options) {
   return answers;
 }
 
-function report({hash, build, rows, results}) {
+function report({hash, runtime, build, rows, results}) {
   const sum = field => results.reduce((total, result) => total + result[field], 0);
   const solved = results.filter(result => result.passed === result.total).length;
   return [
     '# Strix Halo Bench', '',
     `- **Model SHA-256:** \`${hash}\``,
+    `- **Runtime:** ${runtime}`,
     `- **Backend:** ${[...new Set(rows.map(row => row.backend))].join(', ')}`,
     `- **llama.cpp build:** ${build ?? 'unknown'}`, '',
     '| Test | Tokens per second |', '|---|---:|',
@@ -207,14 +213,27 @@ function report({hash, build, rows, results}) {
   ].join('\n');
 }
 
-async function benchmark(model, binDir, signal) {
-  const bench = locate('llama-bench', binDir);
-  const binary = locate('llama-server', binDir);
+const findTools = binDir => ({bench: locate('llama-bench', binDir), binary: locate('llama-server', binDir)});
+
+async function benchmark({model, binDir, system}, signal) {
   // Inherited llama.cpp settings would silently change the recipe.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^LLAMA_(ARG_|API_KEY)/i.test(name)));
+  const pinned = usePinned({system, binDir});
+  const tools = pinned ? undefined : findTools(binDir); // Fails before Docker is contacted.
 
   progress('Checking Docker and llama.cpp');
   await prepareDocker({signal, progress});
+  if (!pinned) {
+    return measure({...tools, model, env, signal, runtime: `User-supplied (${binDir === undefined ? 'PATH' : '--bin-dir'})`});
+  }
+  return withRuntime({signal, progress}, async dir => {
+    const options = {...findTools(dir), model, env: cleanEnv(env), signal};
+    await checkBuild(options.binary, options);
+    return measure({...options, runtime: `${release.label}, pinned archive SHA-256 \`${release.sha256}\``});
+  });
+}
+
+async function measure({bench, binary, model, env, signal, runtime}) {
   const help = await checked('llama-server', binary, ['--help'], {timeout: 60_000, signal, env});
   // Older builds only have the budget flag for turning reasoning off.
   const reasoning = /--reasoning[ ,]/.test(help) ? ['--reasoning', 'off'] : ['--reasoning-budget', '0'];
@@ -239,19 +258,21 @@ async function benchmark(model, binDir, signal) {
     progress(`Testing ${answer.task.id}`);
     results.push({...answer, ...await grade(answer.task, answer.code, {signal})});
   }
-  return report({hash, build, rows, results});
+  return report({hash, runtime, build, rows, results});
 }
 
 async function main() {
-  let model, binDir;
+  let model, binDir, system;
   try {
     const {values, positionals} = parseArgs({
       allowPositionals: true,
-      options: {help: {type: 'boolean', short: 'h'}, 'bin-dir': {type: 'string'}},
+      options: {help: {type: 'boolean', short: 'h'}, system: {type: 'boolean'}, 'bin-dir': {type: 'string'}},
     });
     if (values.help) return console.log(usage);
     if (positionals.length > 1) throw new Error('Expected at most one GGUF model');
-    binDir = values['bin-dir'];
+    ({system, 'bin-dir': binDir} = values);
+    if (system && binDir !== undefined) throw new Error('Use either --system or --bin-dir, not both');
+    if (binDir !== undefined && !binDir.trim()) throw new Error('--bin-dir must not be empty');
     if (positionals.length) {
       model = resolve(positionals[0]);
       if (!/\.gguf$/i.test(model) || !statSync(model, {throwIfNoEntry: false})?.isFile()) throw new Error('Model must be an existing .gguf file');
@@ -271,7 +292,7 @@ async function main() {
     });
   }
   try {
-    console.log(await benchmark(model, binDir, controller.signal));
+    console.log(await benchmark({model, binDir, system}, controller.signal));
   } catch (error) {
     console.error(`Benchmark failed: ${error.message}`);
     process.exitCode = interrupted ?? 1;
