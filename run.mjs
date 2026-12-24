@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Full benchmark: llama-bench throughput, then three coding repairs graded in Docker.
-import {createHash, randomBytes} from 'node:crypto';
-import {createReadStream, realpathSync, statSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {realpathSync, statSync} from 'node:fs';
 import http from 'node:http';
 import {createServer} from 'node:net';
 import {constants} from 'node:os';
@@ -10,12 +10,15 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {checked, dockerArgs, grade, launch, locate, prepareDocker, readRepoFile, stopTree, tasks} from './grader.mjs';
+import {ensureModel, reference, sha256} from './model.mjs';
 
 export {dockerArgs, tasks};
 
-const usage = `Usage: node run.mjs MODEL.gguf [--bin-dir DIR]
+const usage = `Usage: node run.mjs [MODEL.gguf] [--bin-dir DIR]
 
-Measures a local GGUF with llama-bench, then scores three coding repairs.
+Measures a GGUF with llama-bench, then scores three coding repairs.
+Without MODEL.gguf, uses the reference model, downloading it once
+(${(reference.size / 2 ** 30).toFixed(1)} GiB) to ~/.cache/strix-halo-bench.
 Needs Node.js 20+, Docker, and llama-bench and llama-server on PATH or in DIR.
 The report goes to stdout as Markdown; progress goes to stderr.`;
 
@@ -63,12 +66,6 @@ export function parseBench(markdown) {
     if (!row || !(row.rate > 0)) throw new Error(`llama-bench did not report a valid ${test} result`);
     return row;
   });
-}
-
-async function sha256(file, signal) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file, {signal, highWaterMark: 1 << 20})) hash.update(chunk);
-  return hash.digest('hex');
 }
 
 /** One loopback request on a fresh connection. node:http never follows redirects or retries. */
@@ -222,8 +219,14 @@ async function benchmark(model, binDir, signal) {
   // Older builds only have the budget flag for turning reasoning off.
   const reasoning = /--reasoning[ ,]/.test(help) ? ['--reasoning', 'off'] : ['--reasoning-budget', '0'];
 
-  progress('Hashing the model');
-  const hash = await sha256(model, signal);
+  let hash;
+  if (model) {
+    progress('Hashing the model');
+    hash = await sha256(model, signal);
+  } else {
+    model = await ensureModel({signal, progress});
+    hash = reference.sha256; // ensureModel just verified it.
+  }
 
   progress('Measuring inference (this takes several minutes)');
   const output = await checked('llama-bench', bench, ['-m', model, ...benchFlags], {timeout: benchTimeout, signal, env});
@@ -247,10 +250,12 @@ async function main() {
       options: {help: {type: 'boolean', short: 'h'}, 'bin-dir': {type: 'string'}},
     });
     if (values.help) return console.log(usage);
-    if (positionals.length !== 1) throw new Error('Expected one GGUF model');
-    model = resolve(positionals[0]);
+    if (positionals.length > 1) throw new Error('Expected at most one GGUF model');
     binDir = values['bin-dir'];
-    if (!/\.gguf$/i.test(model) || !statSync(model, {throwIfNoEntry: false})?.isFile()) throw new Error('Model must be an existing .gguf file');
+    if (positionals.length) {
+      model = resolve(positionals[0]);
+      if (!/\.gguf$/i.test(model) || !statSync(model, {throwIfNoEntry: false})?.isFile()) throw new Error('Model must be an existing .gguf file');
+    }
   } catch (error) {
     console.error(`${error.message}\n\n${usage}`);
     process.exitCode = 2;

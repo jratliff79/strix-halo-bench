@@ -6,19 +6,23 @@ Compare local LLM performance on AMD Ryzen AI Max+ 395 systems with Radeon 8060S
 
 ## Run everything with one command
 
-From the extracted folder, replace the example path with your local chat model. Use the same GGUF and Vulkan build as the [reference run](#measured-baseline--december-23-2026) for the closest comparison.
+Run this from the extracted folder.
 
 ```sh
-node run.mjs "/path/to/model.gguf"
+node run.mjs
 ```
+
+On the first run this downloads [Qwen3.8-27B-Q4_K_M.gguf](https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF/tree/71bc7b627595dc8a91039addd9c791ae548d6747) from Hugging Face. It is **17.66 GiB** (about 19 GB). Allow at least 20 GB of free space. The runner verifies the file size and SHA-256 against the [reference run](#measured-baseline--december-23-2026) before benchmarking. Later runs verify and reuse the file in `~/.cache/strix-halo-bench/` under your home directory. A cancelled download starts over next time. If a cached file fails verification, move it out of the cache and rerun the command.
 
 **Before you start** — Install Node.js 20 or newer, start Docker with Linux containers, and put both `llama-bench` and `llama-server` from the same llama.cpp build on your PATH. Choose a recent build supporting context depth and reasoning controls. No npm install or separate model server is needed. Close other GPU workloads and record your power profile.
 
 If llama.cpp is in its own folder, point to it directly. For example, in PowerShell:
 
 ```powershell
-node run.mjs "D:\Models\Qwen3.8-27B-Q4_K_M.gguf" --bin-dir "C:\llama.cpp"
+node run.mjs --bin-dir "C:\llama.cpp"
 ```
+
+Already have the file or want a different model? Run `node run.mjs "/path/to/model.gguf"` to skip the model download. Compare the SHA-256 and llama.cpp build in the report with the reference before comparing speeds. Matching weights alone still leaves differences in runtime, drivers and power settings.
 
 The runner measures all four throughput cases, then starts a temporary local server for three fresh chats. Each answer gets one attempt and a 180-second deadline. Grading uses the original tests inside separate disposable Node containers with no network or host folder mounts. Docker downloads the pinned Node image on first use. Use a trusted model and an up-to-date local Docker installation. Containers share a kernel with their Linux host.
 
