@@ -4,6 +4,26 @@ Compare local LLM performance on AMD Ryzen AI Max+ 395 systems with Radeon 8060S
 
 [Download ZIP](https://github.com/jratliff79/strix-halo-bench/archive/refs/heads/main.zip) · [Results template](RESULTS.md)
 
+## Run everything with one command
+
+From the extracted folder, replace the example path with your local chat model. Use the same GGUF and Vulkan build as the [reference run](#measured-baseline--december-23-2026) for the closest comparison.
+
+```sh
+node run.mjs "/path/to/model.gguf"
+```
+
+**Before you start** — Install Node.js 20 or newer, start Docker with Linux containers, and put both `llama-bench` and `llama-server` from the same llama.cpp build on your PATH. Choose a recent build supporting context depth and reasoning controls. No npm install or separate model server is needed. Close other GPU workloads and record your power profile.
+
+If llama.cpp is in its own folder, point to it directly. For example, in PowerShell:
+
+```powershell
+node run.mjs "D:\Models\Qwen3.8-27B-Q4_K_M.gguf" --bin-dir "C:\llama.cpp"
+```
+
+The runner measures all four throughput cases, then starts a temporary local server for three fresh chats. Each answer gets one attempt and a 180-second deadline. Grading uses the original tests inside separate disposable Node containers with no network or host folder mounts. Docker downloads the pinned Node image on first use. Use a trusted model and an up-to-date local Docker installation. Containers share a kernel with their Linux host.
+
+Copy the final report into Discord and add your hardware, OS, driver and power mode. Check it before sharing. To save it instead, append `> report.md` to the command. The runner does not upload results.
+
 ## 1. Measure inference
 
 Use a Vulkan build of llama.cpp with llama-bench on your PATH. Close other GPU workloads, plug in and record the power profile. Keep the GGUF outside the checkout. From the repository root on Linux, run the following with your model path.
